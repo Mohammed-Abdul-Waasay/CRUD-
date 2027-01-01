@@ -44,6 +44,10 @@ content-type: application/json
 
 ## Inspect the database
 
+The screenshot below shows the three rows queried from a fresh SQLite database created by the API.
+
+![SQLite query results showing the three sample tasks](sqlite-screenshot.png)
+
 After starting the API, open `tasks.db` in DB Browser for SQLite. In **Execute SQL**, try:
 
 ```sql
