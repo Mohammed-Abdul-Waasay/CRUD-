@@ -1,6 +1,6 @@
 # Task API
 
-A FastAPI to-do list with three sample tasks.
+A FastAPI to-do list backed by Python's built-in `sqlite3` module. SQLite keeps the data in a single file, needs no separate server or setup, and preserves changes across restarts.
 
 ## Install and run
 
@@ -10,13 +10,7 @@ From the repository directory, in an activated Python 3.10+ virtual environment:
 python -m pip install -r requirements.txt && python -m uvicorn crud:app
 ```
 
-## SQL example
-
-```sql
-SELECT * FROM tasks WHERE done = 1;
-```
-
-On the test database, this returned one completed task: `3 | Pack school bag | 1`.
+The first startup creates `tasks.db` beside [crud.py](./crud.py) and inserts three sample tasks. Git ignores the local database, so fresh clones start with their own copy. Deleted tasks do not come back on restart.
 
 Open [Swagger UI](http://127.0.0.1:8000/docs) to try the API. If port 8000 is busy, add `--port 8002` and open [Swagger on port 8002](http://127.0.0.1:8002/docs).
 
@@ -40,9 +34,19 @@ Run `curl -i http://127.0.0.1:8000/tasks/99` (use `curl.exe` on Windows). Exampl
 HTTP/1.1 404 Not Found
 date: Fri, 01 Jan 2027 12:59:32 GMT
 server: uvicorn
-content-length: 29
+content-length: 26
 content-type: application/json
 
-{"error":"Task 99 not found"}
+{"error":"Task not found"}
 ```
+
+## Inspect the database
+
+After starting the API, open `tasks.db` in DB Browser for SQLite. In **Execute SQL**, try:
+
+```sql
+SELECT * FROM tasks WHERE done = 1;
+```
+
+On the test database, this returned one completed task: `3 | Pack school bag | 1`. Committed changes to the file are visible through `GET /tasks` without restarting the API.
 
