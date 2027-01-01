@@ -1,6 +1,6 @@
 # Task API
 
-A FastAPI to-do list with three sample tasks. Tasks are stored in memory and reset when the server restarts.
+A FastAPI to-do list with three sample tasks.
 
 ## Install and run
 
@@ -9,6 +9,14 @@ From the repository directory, in an activated Python 3.10+ virtual environment:
 ```sh
 python -m pip install -r requirements.txt && python -m uvicorn crud:app
 ```
+
+## SQL example
+
+```sql
+SELECT * FROM tasks WHERE done = 1;
+```
+
+On the test database, this returned one completed task: `3 | Pack school bag | 1`.
 
 Open [Swagger UI](http://127.0.0.1:8000/docs) to try the API. If port 8000 is busy, add `--port 8002` and open [Swagger on port 8002](http://127.0.0.1:8002/docs).
 
