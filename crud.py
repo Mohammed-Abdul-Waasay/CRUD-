@@ -1,8 +1,6 @@
 import sqlite3
 from contextlib import asynccontextmanager, closing, contextmanager
 from pathlib import Path
-from itertools import count
-from threading import Lock
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -45,7 +43,6 @@ async def lifespan(app: FastAPI):
             )
     yield
 
-
 app = FastAPI(title="Task API", version="1.0", lifespan=lifespan)
 
 
@@ -75,15 +72,6 @@ class Task(BaseModel):
     done: bool
 
 
-tasks = [
-    Task(id=1, title="Plan the week", done=False),
-    Task(id=2, title="Finish homework", done=False),
-    Task(id=3, title="Pack school bag", done=True),
-]
-task_ids = count(4)
-task_lock = Lock()
-
-
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, error: HTTPException) -> JSONResponse:
     return JSONResponse(status_code=error.status_code, content={"error": error.detail})
@@ -94,13 +82,6 @@ async def invalid_request(request: Request, error: RequestValidationError) -> JS
     issue = error.errors()[0]
     location = ".".join(str(part) for part in issue["loc"])
     return JSONResponse(status_code=400, content={"error": f"{location}: {issue['msg']}"})
-
-
-def find_task_index(id: int) -> int:
-    for index, task in enumerate(tasks):
-        if task.id == id:
-            return index
-    raise HTTPException(status_code=404, detail=f"Task {id} not found")
 
 
 def read_task(connection: sqlite3.Connection, id: int) -> Task:
@@ -146,14 +127,18 @@ def create_task(data: TaskCreate) -> Task:
 
 @app.put("/tasks/{id}", description="Update a task title, completion status, or both.")
 def update_task(id: int, data: TaskUpdate) -> Task:
-    with task_lock:
-        index = find_task_index(id)
-        tasks[index] = tasks[index].model_copy(update=data.model_dump(exclude_unset=True))
-        return tasks[index]
+    with database() as connection:
+        connection.execute(
+            "UPDATE tasks SET title = COALESCE(?, title), done = COALESCE(?, done) WHERE id = ?",
+            (data.title, data.done, str(id)),
+        )
+        return read_task(connection, id)
 
 
 @app.delete("/tasks/{id}", status_code=204, description="Delete a task by ID.")
 def delete_task(id: int) -> Response:
-    with task_lock:
-        del tasks[find_task_index(id)]
+    with database() as connection:
+        result = connection.execute("DELETE FROM tasks WHERE id = ?", (str(id),))
+        if result.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Task not found")
     return Response(status_code=204)
