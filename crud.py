@@ -103,6 +103,15 @@ def find_task_index(id: int) -> int:
     raise HTTPException(status_code=404, detail=f"Task {id} not found")
 
 
+def read_task(connection: sqlite3.Connection, id: int) -> Task:
+    row = connection.execute(
+        "SELECT id, title, done FROM tasks WHERE id = ?", (str(id),)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return Task.model_validate(dict(row))
+
+
 @app.get("/", description="Describe the Task API and its main resource.")
 def root() -> dict[str, str | list[str]]:
     return {"name": "Task API", "version": "1.0", "endpoints": ["/tasks"]}
@@ -115,14 +124,15 @@ def health() -> dict[str, str]:
 
 @app.get("/tasks", description="List all tasks.")
 def list_tasks() -> list[Task]:
-    with task_lock:
-        return tasks.copy()
+    with database() as connection:
+        rows = connection.execute("SELECT id, title, done FROM tasks ORDER BY id")
+        return [Task.model_validate(dict(row)) for row in rows]
 
 
 @app.get("/tasks/{id}", description="Get one task by ID.")
 def get_task(id: int) -> Task:
-    with task_lock:
-        return tasks[find_task_index(id)]
+    with database() as connection:
+        return read_task(connection, id)
 
 
 @app.post("/tasks", status_code=201, description="Create an incomplete task.")
