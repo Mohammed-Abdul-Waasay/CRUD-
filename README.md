@@ -38,6 +38,3 @@ content-type: application/json
 {"error":"Task 99 not found"}
 ```
 
-## Swagger UI
-
-![Swagger UI showing all Task API endpoints](swagger.png)
