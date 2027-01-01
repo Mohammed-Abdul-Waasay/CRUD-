@@ -1,3 +1,6 @@
+import sqlite3
+from contextlib import asynccontextmanager, closing, contextmanager
+from pathlib import Path
 from itertools import count
 from threading import Lock
 
@@ -6,7 +9,44 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-app = FastAPI(title="Task API", version="1.0")
+DATABASE_PATH = Path(__file__).resolve().with_name("tasks.db")
+
+
+@contextmanager
+def database():
+    with closing(sqlite3.connect(DATABASE_PATH)) as connection:
+        connection.row_factory = sqlite3.Row
+        with connection:
+            yield connection
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    with database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1))
+            )
+            """
+        )
+        count = connection.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
+        # SQLite remembers assigned IDs even if every task has been deleted.
+        seeded = connection.execute(
+            "SELECT 1 FROM sqlite_sequence WHERE name = 'tasks'"
+        ).fetchone()
+        if count == 0 and seeded is None:
+            connection.executemany(
+                "INSERT INTO tasks (title, done) VALUES (?, ?)",
+                [("Plan the week", False), ("Finish homework", False), ("Pack school bag", True)],
+            )
+    yield
+
+
+app = FastAPI(title="Task API", version="1.0", lifespan=lifespan)
 
 
 class TaskCreate(BaseModel):
