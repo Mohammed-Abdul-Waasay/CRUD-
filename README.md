@@ -14,6 +14,8 @@ The first startup creates `tasks.db` beside [crud.py](./crud.py) and inserts thr
 
 Open [Swagger UI](http://127.0.0.1:8000/docs) to try the API. If port 8000 is busy, add `--port 8002` and open [Swagger on port 8002](http://127.0.0.1:8002/docs).
 
+![Swagger UI showing the Task API endpoints](swagger.png)
+
 | Method | Path | Result |
 | --- | --- | --- |
 | GET | `/` | API name, version, and task endpoint |
