@@ -1,7 +1,7 @@
 from itertools import count
 from threading import Lock
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -44,14 +44,9 @@ task_ids = count(4)
 task_lock = Lock()
 
 
-class TaskNotFound(Exception):
-    def __init__(self, task_id: int):
-        super().__init__(f"Task {task_id} not found")
-
-
-@app.exception_handler(TaskNotFound)
-async def task_not_found(request: Request, error: TaskNotFound) -> JSONResponse:
-    return JSONResponse(status_code=404, content={"error": str(error)})
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, error: HTTPException) -> JSONResponse:
+    return JSONResponse(status_code=error.status_code, content={"error": error.detail})
 
 
 @app.exception_handler(RequestValidationError)
@@ -65,7 +60,7 @@ def find_task_index(id: int) -> int:
     for index, task in enumerate(tasks):
         if task.id == id:
             return index
-    raise TaskNotFound(id)
+    raise HTTPException(status_code=404, detail=f"Task {id} not found")
 
 
 @app.get("/", description="Describe the Task API and its main resource.")
