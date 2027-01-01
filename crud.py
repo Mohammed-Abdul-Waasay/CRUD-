@@ -137,10 +137,11 @@ def get_task(id: int) -> Task:
 
 @app.post("/tasks", status_code=201, description="Create an incomplete task.")
 def create_task(data: TaskCreate) -> Task:
-    with task_lock:
-        task = Task(id=next(task_ids), title=data.title, done=False)
-        tasks.append(task)
-        return task
+    with database() as connection:
+        result = connection.execute(
+            "INSERT INTO tasks (title, done) VALUES (?, ?)", (data.title, False)
+        )
+        return Task(id=result.lastrowid, title=data.title, done=False)
 
 
 @app.put("/tasks/{id}", description="Update a task title, completion status, or both.")
