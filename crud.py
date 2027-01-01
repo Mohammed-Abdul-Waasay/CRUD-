@@ -2,10 +2,17 @@ from itertools import count
 from threading import Lock
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 app = FastAPI(title="Task API", version="1.0")
+
+
+class TaskCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    title: str = Field(min_length=1)
 
 
 class Task(BaseModel):
@@ -31,6 +38,13 @@ class TaskNotFound(Exception):
 @app.exception_handler(TaskNotFound)
 async def task_not_found(request: Request, error: TaskNotFound) -> JSONResponse:
     return JSONResponse(status_code=404, content={"error": str(error)})
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
+    issue = error.errors()[0]
+    location = ".".join(str(part) for part in issue["loc"])
+    return JSONResponse(status_code=400, content={"error": f"{location}: {issue['msg']}"})
 
 
 def find_task_index(id: int) -> int:
@@ -60,3 +74,11 @@ def list_tasks() -> list[Task]:
 def get_task(id: int) -> Task:
     with task_lock:
         return tasks[find_task_index(id)]
+
+
+@app.post("/tasks", status_code=201)
+def create_task(data: TaskCreate) -> Task:
+    with task_lock:
+        task = Task(id=next(task_ids), title=data.title, done=False)
+        tasks.append(task)
+        return task
