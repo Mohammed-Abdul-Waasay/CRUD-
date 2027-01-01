@@ -68,29 +68,29 @@ def find_task_index(id: int) -> int:
     raise TaskNotFound(id)
 
 
-@app.get("/")
+@app.get("/", description="Describe the Task API and its main resource.")
 def root() -> dict[str, str | list[str]]:
     return {"name": "Task API", "version": "1.0", "endpoints": ["/tasks"]}
 
 
-@app.get("/health")
+@app.get("/health", description="Check that the API is running.")
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/tasks")
+@app.get("/tasks", description="List all tasks.")
 def list_tasks() -> list[Task]:
     with task_lock:
         return tasks.copy()
 
 
-@app.get("/tasks/{id}")
+@app.get("/tasks/{id}", description="Get one task by ID.")
 def get_task(id: int) -> Task:
     with task_lock:
         return tasks[find_task_index(id)]
 
 
-@app.post("/tasks", status_code=201)
+@app.post("/tasks", status_code=201, description="Create an incomplete task.")
 def create_task(data: TaskCreate) -> Task:
     with task_lock:
         task = Task(id=next(task_ids), title=data.title, done=False)
@@ -98,7 +98,7 @@ def create_task(data: TaskCreate) -> Task:
         return task
 
 
-@app.put("/tasks/{id}")
+@app.put("/tasks/{id}", description="Update a task title, completion status, or both.")
 def update_task(id: int, data: TaskUpdate) -> Task:
     with task_lock:
         index = find_task_index(id)
@@ -106,7 +106,7 @@ def update_task(id: int, data: TaskUpdate) -> Task:
         return tasks[index]
 
 
-@app.delete("/tasks/{id}", status_code=204)
+@app.delete("/tasks/{id}", status_code=204, description="Delete a task by ID.")
 def delete_task(id: int) -> Response:
     with task_lock:
         del tasks[find_task_index(id)]
