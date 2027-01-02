@@ -1,11 +1,14 @@
+import argparse
 import json
 import re
 import time
 from datetime import datetime, timezone
 from hashlib import sha256
+from http.client import HTTPException
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from bs4 import BeautifulSoup
@@ -46,6 +49,28 @@ class Fetcher:
             print(f"CACHE HIT {url} ({len(html)} bytes)")
             return html, utc_time(path.stat().st_mtime)
 
+        try:
+            html = self.request_html(url)
+        except (HTTPError, URLError, TimeoutError) as error:
+            if isinstance(error, HTTPError):
+                retryable = 500 <= error.code <= 599
+                error.close()
+            else:
+                retryable = isinstance(error, TimeoutError) or isinstance(
+                    getattr(error, "reason", None), TimeoutError
+                )
+            if not retryable:
+                raise
+            print(f"RETRY {url}: {error}")
+            time.sleep(1)
+            html = self.request_html(url)
+        path.write_bytes(html)
+        self.pages_fetched += 1
+        print(f"FETCH {url} ({len(html)} bytes)")
+        return html, utc_time(path.stat().st_mtime)
+
+
+    def request_html(self, url: str) -> bytes:
         if self.last_request is not None:
             time.sleep(max(0, 0.5 - (time.monotonic() - self.last_request)))
         self.last_request = time.monotonic()
@@ -53,19 +78,32 @@ class Fetcher:
         with self.opener.open(request, timeout=8) as response:
             if response.status != 200:
                 raise ValueError(f"Unexpected HTTP status {response.status}")
-            html = response.read()
-        path.write_bytes(html)
-        self.pages_fetched += 1
-        print(f"FETCH {url} ({len(html)} bytes)")
-        return html, utc_time(path.stat().st_mtime)
+            return response.read()
 
 
-def discover(fetcher: Fetcher) -> dict[str, str]:
+PAGE_ERRORS = (URLError, TimeoutError, HTTPException, ValueError)
+
+
+def log_failure(url: str, error: Exception) -> None:
+    if isinstance(error, HTTPError):
+        error.close()
+    print(f"FAILED {url}: {error}")
+
+
+def discover(fetcher: Fetcher) -> tuple[dict[str, str], int, int]:
     url = START_URL
     books = {}
     discovered = 0
+    pages = 0
+    failures = 0
     for page in range(1, 4):
-        html, _ = fetcher.fetch(url, f"catalogue-page-{page}.html")
+        try:
+            html, _ = fetcher.fetch(url, f"catalogue-page-{page}.html")
+        except PAGE_ERRORS as error:
+            log_failure(url, error)
+            failures += 1
+            break
+        pages += 1
         soup = BeautifulSoup(html, "html.parser")
         for link in soup.select("article.product_pod h3 a[href]"):
             product_url = urldefrag(urljoin(url, link["href"])).url
@@ -74,10 +112,12 @@ def discover(fetcher: Fetcher) -> dict[str, str]:
         if page < 3:
             next_link = soup.select_one("li.next a[href]")
             if next_link is None:
-                raise ValueError(f"No next catalogue link on {url}")
+                log_failure(url, ValueError("Missing next catalogue link"))
+                failures += 1
+                break
             url = urljoin(url, next_link["href"])
-    print(f"catalogue_pages=3 discovered={discovered} unique_urls={len(books)}")
-    return books
+    print(f"catalogue_pages={pages} discovered={discovered} unique_urls={len(books)}")
+    return books, pages, failures
 
 def text_of(element):
     return element.get_text(" ", strip=True) if element is not None else None
@@ -138,21 +178,49 @@ def validate(raw: dict) -> Book:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Collect the first three Books to Scrape catalogue pages.")
+    parser.add_argument("--demo-failure", action="store_true", help="Append one intentionally missing detail URL.")
+    args = parser.parse_args()
+    started_at = utc_time(time.time())
+    started = time.monotonic()
     fetcher = Fetcher()
-    books = discover(fetcher)
+    books, catalogue_pages, failures = discover(fetcher)
+    discovered_urls = len(books)
+    if args.demo_failure:
+        books[urljoin(START_URL, "flyrank-a9-missing-book_0/index.html")] = START_URL
+
     records = {}
     invalid = []
     for url, source in books.items():
-        raw = extract(fetcher, url, source)
+        try:
+            raw = extract(fetcher, url, source)
+        except PAGE_ERRORS as error:
+            log_failure(url, error)
+            failures += 1
+            continue
         try:
             book = validate(raw)
         except ValidationError as error:
+            print(f"INVALID {url}")
             invalid.append({"record": raw, "reason": str(error)})
             continue
         records[str(book.product_url)] = book.model_dump(mode="json")
+
     write_json("books.json", list(records.values()))
     write_json("errors.json", invalid)
-    print(f"valid_records={len(records)} invalid_records={len(invalid)}")
+    report = {
+        "started_at": started_at,
+        "duration_seconds": round(time.monotonic() - started, 3),
+        "catalogue_pages": catalogue_pages,
+        "unique_book_urls": discovered_urls,
+        "pages_fetched": fetcher.pages_fetched,
+        "cache_hits": fetcher.cache_hits,
+        "valid_records": len(records),
+        "invalid_records": len(invalid),
+        "failed_pages": failures,
+    }
+    write_json("run-report.json", report)
+    print(json.dumps(report))
 
 
 if __name__ == "__main__":
