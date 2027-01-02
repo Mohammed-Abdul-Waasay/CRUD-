@@ -7,8 +7,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
-from fastapi import APIRouter, HTTPException
-from supabase import Client, ClientOptions, SupabaseException, create_client
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, Field, SecretStr, field_validator
+from supabase import AuthApiError, AuthError, Client, ClientOptions, SupabaseException, create_client
 
 load_dotenv(Path(__file__).with_name(".env"))
 router = APIRouter()
@@ -41,3 +42,61 @@ def auth_client() -> Iterator[Client]:
         yield client
     finally:
         client.auth.close()
+
+
+class Credentials(BaseModel):
+    email: str = Field(min_length=1)
+    password: SecretStr
+
+    @field_validator("email")
+    @classmethod
+    def require_email(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Email is required")
+        return value.strip()
+
+    @field_validator("password")
+    @classmethod
+    def require_password(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().strip():
+            raise ValueError("Password is required")
+        return value
+
+
+def auth_failure(error: AuthError, status: int, detail: str) -> HTTPException:
+    upstream = getattr(error, "status", None)
+    if upstream == 429:
+        return HTTPException(429, "Too many authentication requests")
+    if isinstance(error, AuthApiError) and upstream is not None and 400 <= upstream < 500:
+        return HTTPException(status, detail)
+    return HTTPException(503, "Supabase authentication is unavailable")
+
+
+@router.post("/auth/signup", status_code=201, summary="Create a Supabase account")
+def signup(data: Credentials, client: Client = Depends(auth_client)):
+    try:
+        result = client.auth.sign_up({
+            "email": data.email, "password": data.password.get_secret_value()
+        })
+    except AuthError as error:
+        raise auth_failure(error, 400, "Signup rejected by Supabase") from None
+    if result.user is None:
+        raise HTTPException(502, "Supabase did not return a user")
+    return result.user
+
+
+@router.post("/auth/login", summary="Get access and refresh tokens")
+def login(data: Credentials, response: Response, client: Client = Depends(auth_client)):
+    try:
+        result = client.auth.sign_in_with_password({
+            "email": data.email, "password": data.password.get_secret_value()
+        })
+    except AuthError as error:
+        raise auth_failure(error, 401, "Invalid login credentials") from None
+    if result.session is None:
+        raise HTTPException(401, "Invalid login credentials")
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "access_token": result.session.access_token,
+        "refresh_token": result.session.refresh_token,
+    }
