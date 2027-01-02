@@ -7,7 +7,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from supabase import AuthApiError, AuthError, Client, ClientOptions, SupabaseException, create_client
 
@@ -30,8 +31,16 @@ def auth_client() -> Iterator[Client]:
     url = os.getenv("SUPABASE_URL", "").strip()
     key = os.getenv("SUPABASE_KEY", "").strip()
     parsed = urlsplit(url)
-    if parsed.scheme != "https" or not parsed.hostname or not is_public_key(key):
-        raise HTTPException(503, "Configure Supabase with an HTTPS URL and a publishable or anon key")
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+        or parsed.username
+        or not is_public_key(key)
+    ):
+        raise HTTPException(503, "Configure Supabase with the HTTPS project URL and a publishable or anon key")
     try:
         client = create_client(url, key, options=ClientOptions(
             persist_session=False, auto_refresh_token=False
@@ -102,11 +111,13 @@ def login(data: Credentials, response: Response, client: Client = Depends(auth_c
     }
 
 
-def access_token(authorization: str | None = Header(default=None)) -> str:
-    parts = (authorization or "").split()
-    if len(parts) != 2 or parts[0].lower() != "bearer":
+bearer = HTTPBearer(auto_error=False, bearerFormat="JWT")
+
+
+def access_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
+    if credentials is None or len(credentials.credentials.split()) != 1:
         raise HTTPException(401, "Access token required", headers={"WWW-Authenticate": "Bearer"})
-    return parts[1]
+    return credentials.credentials.strip()
 
 
 @router.get("/public/info")

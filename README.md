@@ -28,6 +28,25 @@ Open [Swagger UI](http://127.0.0.1:8000/docs) to try the API. If port 8000 is bu
 
 Invalid task bodies return 400 with an error message.
 
+## Authentication
+
+Copy `.env.example` to `.env`. Set `SUPABASE_URL` to the HTTPS project URL (without `/rest/v1` or `/auth/v1`) and `SUPABASE_KEY` to the publishable or legacy anon key, never a service-role key. The API loads this file automatically, and Git ignores it. Run `python crud.py` to start on the configured `PORT` (default 8000).
+
+| Method | Endpoint | Authentication |
+| --- | --- | --- |
+| POST | `/auth/signup` | Public; send `email` and `password` to register |
+| POST | `/auth/login` | Public; send `email` and `password` to receive access and refresh tokens |
+| GET | `/public/info` | Public |
+| GET | `/protected/profile` | Bearer token; returns ID, email, and creation date |
+| GET | `/protected/dashboard` | Bearer token; uses the same verification as profile |
+| POST | `/auth/logout` | Bearer token; revokes the current session's refresh token and returns 204 |
+
+In Swagger UI, run **POST /auth/login**, copy the `access_token`, and paste it into **Authorize** without the `Bearer` prefix. Then try **GET /protected/profile**. If Supabase email confirmation is enabled, verify your email before logging in. For the practice project only, the assignment allows disabling confirmation in your Supabase dashboard.
+
+Supabase handles passwords and token verification. Logout revokes the refresh token; an already-issued access token can remain valid until it expires. Clear both tokens on the client after logout. The existing SQLite task routes are unchanged and public.
+
+![Swagger UI showing bearer authorization and protected endpoints](swagger-auth.png)
+
 ## Example
 
 Run `curl -i http://127.0.0.1:8000/tasks/99` (use `curl.exe` on Windows). Example output:

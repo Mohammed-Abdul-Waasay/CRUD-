@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from contextlib import asynccontextmanager, closing, contextmanager
 from pathlib import Path
@@ -147,3 +148,9 @@ def delete_task(id: int) -> Response:
         if result.rowcount == 0:
             raise HTTPException(status_code=404, detail="Task not found")
     return Response(status_code=204)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=int(os.getenv("PORT", "8000")))
