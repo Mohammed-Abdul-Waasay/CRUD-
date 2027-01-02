@@ -1,5 +1,7 @@
+import json
 import time
 from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urldefrag, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -73,6 +75,40 @@ def discover(fetcher: Fetcher) -> dict[str, str]:
     print(f"catalogue_pages=3 discovered={discovered} unique_urls={len(books)}")
     return books
 
+def text_of(element):
+    return element.get_text(" ", strip=True) if element is not None else None
+
+
+def extract(fetcher: Fetcher, url: str, source_page: str) -> dict:
+    filename = f"book-{sha256(url.encode()).hexdigest()}.html"
+    html, fetched_at = fetcher.fetch(url, filename)
+    soup = BeautifulSoup(html, "html.parser", from_encoding="utf-8")
+    product = soup.select_one("article.product_page")
+    title = price = availability = rating = description = None
+    if product is not None:
+        title = text_of(product.select_one(".product_main h1"))
+        price = text_of(product.select_one(".product_main .price_color"))
+        availability = text_of(product.select_one(".product_main .availability"))
+        stars = product.select_one(".product_main .star-rating")
+        if stars is not None:
+            rating = next((word for word in stars["class"] if word != "star-rating"), None)
+        description = text_of(product.select_one("#product_description + p"))
+    return {
+        "title": title,
+        "product_url": url,
+        "price_text": price,
+        "availability_text": availability,
+        "rating_text": rating,
+        "description": description,
+        "source_page": source_page,
+        "fetched_at": fetched_at,
+    }
+
 
 if __name__ == "__main__":
-    discover(Fetcher())
+    fetcher = Fetcher()
+    books = discover(fetcher)
+    records = [extract(fetcher, url, source_page) for url, source_page in books.items()]
+    if records:
+        print(json.dumps(records[0], indent=2))
+    print(f"detail_pages={len(records)}")
