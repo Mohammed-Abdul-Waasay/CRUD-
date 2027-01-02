@@ -114,7 +114,21 @@ def public_info():
     return {"message": "Welcome stranger! This info is public."}
 
 
+
+def verify_user(client: Client, token: str):
+    try:
+        result = client.auth.get_user(token)
+    except AuthError as error:
+        raise auth_failure(error, 401, "Invalid or expired token") from None
+    if result is None or result.user is None:
+        raise HTTPException(401, "Invalid or expired token")
+    return result.user
+
+
+def profile_data(user):
+    return {"id": user.id, "email": user.email, "created_at": user.created_at}
+
+
 @router.get("/protected/profile")
-def profile(token: str = Depends(access_token)):
-    # Fail closed until Supabase verification is wired in.
-    raise HTTPException(503, "Token verification is not configured")
+def profile(token: str = Depends(access_token), client: Client = Depends(auth_client)):
+    return profile_data(verify_user(client, token))
