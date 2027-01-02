@@ -1,16 +1,20 @@
 import json
+import re
 import time
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
+from typing import Annotated, Literal
 from urllib.parse import urldefrag, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from bs4 import BeautifulSoup
+from pydantic import AnyUrl, AwareDatetime, BaseModel, Field, UrlConstraints, ValidationError
 
 START_URL = "https://books.toscrape.com/catalogue/page-1.html"
 USER_AGENT = "FlyRankInternship-A9/1.0 (+https://github.com/Mohammed-Abdul-Waasay/CRUD-)"
 ROOT = Path(__file__).resolve().parents[1]
+HttpsUrl = Annotated[AnyUrl, UrlConstraints(allowed_schemes=["https"], host_required=True)]
 
 
 def utc_time(timestamp: float) -> str:
@@ -91,7 +95,7 @@ def extract(fetcher: Fetcher, url: str, source_page: str) -> dict:
         availability = text_of(product.select_one(".product_main .availability"))
         stars = product.select_one(".product_main .star-rating")
         if stars is not None:
-            rating = next((word for word in stars["class"] if word != "star-rating"), None)
+            rating = next((word for word in stars.get("class", []) if word != "star-rating"), None)
         description = text_of(product.select_one("#product_description + p"))
     return {
         "title": title,
@@ -105,10 +109,51 @@ def extract(fetcher: Fetcher, url: str, source_page: str) -> dict:
     }
 
 
-if __name__ == "__main__":
+class Book(BaseModel):
+    title: str = Field(min_length=1)
+    product_url: HttpsUrl
+    price_text: str = Field(pattern=r"^\u00a3[0-9]+\.[0-9]{2}$")
+    price_gbp: float = Field(ge=0, allow_inf_nan=False)
+    availability_text: str = Field(min_length=1)
+    rating_text: Literal["One", "Two", "Three", "Four", "Five"]
+    description: str | None = None
+    source_page: HttpsUrl
+    fetched_at: AwareDatetime
+
+
+def write_json(filename: str, data) -> None:
+    output = ROOT / "output"
+    output.mkdir(exist_ok=True)
+    (output / filename).write_text(
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def validate(raw: dict) -> Book:
+    price_text = raw["price_text"]
+    price_gbp = float(price_text[1:]) if price_text and re.fullmatch(
+        r"\u00a3[0-9]+\.[0-9]{2}", price_text
+    ) else None
+    return Book.model_validate({**raw, "price_gbp": price_gbp})
+
+
+def main() -> None:
     fetcher = Fetcher()
     books = discover(fetcher)
-    records = [extract(fetcher, url, source_page) for url, source_page in books.items()]
-    if records:
-        print(json.dumps(records[0], indent=2))
-    print(f"detail_pages={len(records)}")
+    records = {}
+    invalid = []
+    for url, source in books.items():
+        raw = extract(fetcher, url, source)
+        try:
+            book = validate(raw)
+        except ValidationError as error:
+            invalid.append({"record": raw, "reason": str(error)})
+            continue
+        records[str(book.product_url)] = book.model_dump(mode="json")
+    write_json("books.json", list(records.values()))
+    write_json("errors.json", invalid)
+    print(f"valid_records={len(records)} invalid_records={len(invalid)}")
+
+
+if __name__ == "__main__":
+    main()
