@@ -14,44 +14,23 @@ jobs:
       - name: Start fresh stack
         run: |
           cp .env.example .env
+          docker compose up -d --wait db
+          docker compose exec -T db psql -U postgres -d tasks -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE tasks (id serial PRIMARY KEY, title text NOT NULL, done boolean NOT NULL DEFAULT false);
+          INSERT INTO tasks (title) VALUES ('Legacy task');
+          SQL
           docker compose up --build --wait
-      - name: Verify API, Postgres rows, and volume persistence
+      - name: Verify task isolation and volume persistence
         run: |
           set -euo pipefail
           base=http://127.0.0.1:8000
-          [[ $(curl -fsS "$base/tasks" | jq length) == 3 ]]
-          for _ in 1 2 3; do
-            docker compose restart api
-            list=$(curl --retry 15 --retry-all-errors --retry-delay 1 -fsS "$base/tasks")
-            [[ $(jq length <<< "$list") == 3 ]]
-          done
-          [[ $(curl -sS -o missing.json -w '%{http_code}' "$base/tasks/999") == 404 ]]
-          jq -e '. == {"error":"Task not found"}' missing.json
-          [[ $(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$base/tasks") == 400 ]]
-          [[ $(curl -sS -o created.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{"title":"Compose checkpoint"}' "$base/tasks") == 201 ]]
-          id=$(jq -er '.id' created.json)
-          curl -fsS "$base/tasks/$id" | jq -e '.done == false'
-          [[ $(curl -sS -o updated.json -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"done":true}' "$base/tasks/$id") == 200 ]]
-          jq -e '.title == "Compose checkpoint" and .done == true' updated.json
-
+          [[ $(curl -sS -o /dev/null -w '%{http_code}' "$base/tasks") == 401 ]]
+          id=$(docker compose exec -T api python - < tests/task_privacy_check.py)
           docker compose down
           docker compose up --wait
-          curl -fsS "$base/tasks/$id" | jq -e '.done == true'
-          {
-            echo '### Database after a full Compose restart'
-            echo '```text'
-            docker compose exec -T db psql -U postgres -d tasks -c '\dt' -c 'SELECT * FROM tasks ORDER BY id;'
-            echo '```'
-            echo '### HTTP checkpoint'
-            echo '```http'
-            curl -si "$base/tasks/$id"
-            echo
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-          [[ $(curl -sS -o deleted.txt -w '%{http_code}' -X DELETE "$base/tasks/$id") == 204 ]]
-          [[ ! -s deleted.txt ]]
-          [[ $(curl -sS -o /dev/null -w '%{http_code}' "$base/tasks/$id") == 404 ]]
+          docker compose exec -T api python - "$id" < tests/task_privacy_check.py
+          legacy=$(docker compose exec -T db psql -U postgres -d tasks -Atc "SELECT count(*) FROM tasks WHERE title = 'Legacy task' AND owner_id IS NULL")
+          [[ "$legacy" == 1 ]]
       - name: Show logs if a checkpoint failed
         if: failure()
         run: docker compose logs --no-color

@@ -15,9 +15,9 @@ docker compose up
 | `POSTGRES_PASSWORD` | Local database password. Replace the example value outside disposable development. |
 | `DATABASE_URL` | Connection string with the same password (URL-encoded if needed). Compose uses the internal `db` hostname automatically. |
 | `PORT` | Host port for the API, default `8000`. |
-| `SUPABASE_URL`, `SUPABASE_KEY` | Optional for task CRUD; required for the Supabase auth routes. |
+| `SUPABASE_URL`, `SUPABASE_KEY` | Required for login and private task endpoints. |
 
-The first startup creates the `tasks` table and inserts three sample tasks. The named `taskdata` volume keeps rows across `docker compose down` and `docker compose up`. Keep the volume if you want to keep your data. Existing SQLite files are untouched and are not imported automatically.
+The first startup creates the `tasks` table. Each account starts with an empty list. The named `taskdata` volume keeps rows across `docker compose down` and `docker compose up`. Existing PostgreSQL rows without a verified owner are preserved but hidden from every account. Existing SQLite files are not imported automatically.
 
 Open [Swagger UI](http://127.0.0.1:8000/docs) to try the API. If port 8000 is busy, change `PORT` in `.env` and use that port in the browser.
 
@@ -33,7 +33,7 @@ Open [Swagger UI](http://127.0.0.1:8000/docs) to try the API. If port 8000 is bu
 | PUT | `/tasks/{id}` | Update the title, done status, or both; returns 200 or 404 |
 | DELETE | `/tasks/{id}` | Delete a task; returns 204 with no body, or 404 |
 
-Invalid task bodies return 400 with an error message.
+All five task routes require a verified bearer token. They only read or change tasks owned by the signed-in account. Missing or invalid tokens return 401, another account's task returns 404, and invalid task bodies return 400.
 
 ## Authentication
 
@@ -50,13 +50,13 @@ Set `SUPABASE_URL` to the HTTPS project URL (without `/rest/v1` or `/auth/v1`) a
 
 In Swagger UI, run **POST /auth/login**, copy the `access_token`, and paste it into **Authorize** without the `Bearer` prefix. Then try **GET /protected/profile**. If Supabase email confirmation is enabled, verify your email before logging in. For the practice project only, the assignment allows disabling confirmation in your Supabase dashboard.
 
-Supabase handles passwords and token verification. Logout revokes the refresh token; an already-issued access token can remain valid until it expires. Clear both tokens on the client after logout. The task routes are still public.
+Supabase handles passwords and token verification. Logout revokes the refresh token; an already-issued access token can remain valid until it expires. Clear both tokens on the client after logout.
 
 ![Swagger UI showing bearer authorization and protected endpoints](swagger-auth.png)
 
 ## Example
 
-Output from `curl -i http://127.0.0.1:8000/tasks/4` in the [Compose checkpoint run](https://github.com/Mohammed-Abdul-Waasay/CRUD-/actions/runs/53302344289), after restarting the entire stack (use `curl.exe` on Windows):
+Historical output from the [original Compose checkpoint](https://github.com/Mohammed-Abdul-Waasay/CRUD-/actions/runs/53302344289). The current API requires `Authorization: Bearer <access_token>` for the same request.
 
 ```http
 HTTP/1.1 200 OK
