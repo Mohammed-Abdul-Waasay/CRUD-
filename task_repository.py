@@ -39,3 +39,13 @@ def initialize():
                     "INSERT INTO tasks (title, done) VALUES (%s, %s)",
                     [("Plan the week", False), ("Finish homework", False), ("Pack school bag", True)],
                 )
+
+def list_tasks():
+    with connect() as connection:
+        return connection.execute("SELECT * FROM tasks ORDER BY id").fetchall()
+
+
+def get_task(task_id: int):
+    with connect() as connection:
+        return connection.execute("SELECT * FROM tasks WHERE id = %s", (task_id,)).fetchone()
+

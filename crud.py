@@ -114,15 +114,15 @@ def health() -> dict[str, str]:
 
 @app.get("/tasks", description="List all tasks.")
 def list_tasks() -> list[Task]:
-    with database() as connection:
-        rows = connection.execute("SELECT id, title, done FROM tasks ORDER BY id")
-        return [Task.model_validate(dict(row)) for row in rows]
+    return [Task.model_validate(row) for row in task_repository.list_tasks()]
 
 
 @app.get("/tasks/{id}", description="Get one task by ID.")
 def get_task(id: int) -> Task:
-    with database() as connection:
-        return read_task(connection, id)
+    row = task_repository.get_task(id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return Task.model_validate(row)
 
 
 @app.post("/tasks", status_code=201, description="Create an incomplete task.")
