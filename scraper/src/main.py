@@ -1,8 +1,10 @@
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urldefrag, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from bs4 import BeautifulSoup
 
 START_URL = "https://books.toscrape.com/catalogue/page-1.html"
 USER_AGENT = "FlyRankInternship-A9/1.0 (+https://github.com/Mohammed-Abdul-Waasay/CRUD-)"
@@ -52,5 +54,25 @@ class Fetcher:
         return html, utc_time(path.stat().st_mtime)
 
 
+def discover(fetcher: Fetcher) -> dict[str, str]:
+    url = START_URL
+    books = {}
+    discovered = 0
+    for page in range(1, 4):
+        html, _ = fetcher.fetch(url, f"catalogue-page-{page}.html")
+        soup = BeautifulSoup(html, "html.parser")
+        for link in soup.select("article.product_pod h3 a[href]"):
+            product_url = urldefrag(urljoin(url, link["href"])).url
+            books.setdefault(product_url, url)
+            discovered += 1
+        if page < 3:
+            next_link = soup.select_one("li.next a[href]")
+            if next_link is None:
+                raise ValueError(f"No next catalogue link on {url}")
+            url = urljoin(url, next_link["href"])
+    print(f"catalogue_pages=3 discovered={discovered} unique_urls={len(books)}")
+    return books
+
+
 if __name__ == "__main__":
-    Fetcher().fetch(START_URL, "catalogue-page-1.html")
+    discover(Fetcher())
