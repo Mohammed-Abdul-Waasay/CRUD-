@@ -1,7 +1,5 @@
 import os
-import sqlite3
-from contextlib import asynccontextmanager, closing, contextmanager
-from pathlib import Path
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -11,43 +9,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from auth import router as auth_router
 import task_repository
 
-DATABASE_PATH = Path(__file__).resolve().with_name("tasks.db")
-
-
-@contextmanager
-def database():
-    with closing(sqlite3.connect(DATABASE_PATH)) as connection:
-        connection.row_factory = sqlite3.Row
-        with connection:
-            yield connection
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if os.getenv("DATABASE_URL"):
-        task_repository.initialize()
-    with database() as connection:
-        connection.execute("BEGIN IMMEDIATE")
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS tasks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1))
-            )
-            """
-        )
-        count = connection.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
-        # SQLite remembers assigned IDs even if every task has been deleted.
-        seeded = connection.execute(
-            "SELECT 1 FROM sqlite_sequence WHERE name = 'tasks'"
-        ).fetchone()
-        if count == 0 and seeded is None:
-            connection.executemany(
-                "INSERT INTO tasks (title, done) VALUES (?, ?)",
-                [("Plan the week", False), ("Finish homework", False), ("Pack school bag", True)],
-            )
+    task_repository.initialize()
     yield
+
 
 app = FastAPI(title="Task API", version="1.0", lifespan=lifespan)
 app.include_router(auth_router)
@@ -93,15 +59,6 @@ async def invalid_request(request: Request, error: RequestValidationError) -> JS
     return JSONResponse(status_code=400, content={"error": f"{location}: {issue['msg']}"})
 
 
-def read_task(connection: sqlite3.Connection, id: int) -> Task:
-    row = connection.execute(
-        "SELECT id, title, done FROM tasks WHERE id = ?", (str(id),)
-    ).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return Task.model_validate(dict(row))
-
-
 @app.get("/", description="Describe the Task API and its main resource.")
 def root() -> dict[str, str | list[str]]:
     return {"name": "Task API", "version": "1.0", "endpoints": ["/tasks"]}
@@ -127,29 +84,21 @@ def get_task(id: int) -> Task:
 
 @app.post("/tasks", status_code=201, description="Create an incomplete task.")
 def create_task(data: TaskCreate) -> Task:
-    with database() as connection:
-        result = connection.execute(
-            "INSERT INTO tasks (title, done) VALUES (?, ?)", (data.title, False)
-        )
-        return Task(id=result.lastrowid, title=data.title, done=False)
+    return Task.model_validate(task_repository.create_task(data.title))
 
 
 @app.put("/tasks/{id}", description="Update a task title, completion status, or both.")
 def update_task(id: int, data: TaskUpdate) -> Task:
-    with database() as connection:
-        connection.execute(
-            "UPDATE tasks SET title = COALESCE(?, title), done = COALESCE(?, done) WHERE id = ?",
-            (data.title, data.done, str(id)),
-        )
-        return read_task(connection, id)
+    row = task_repository.update_task(id, data.title, data.done)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return Task.model_validate(row)
 
 
 @app.delete("/tasks/{id}", status_code=204, description="Delete a task by ID.")
 def delete_task(id: int) -> Response:
-    with database() as connection:
-        result = connection.execute("DELETE FROM tasks WHERE id = ?", (str(id),))
-        if result.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Task not found")
+    if not task_repository.delete_task(id):
+        raise HTTPException(status_code=404, detail="Task not found")
     return Response(status_code=204)
 
 

@@ -49,3 +49,27 @@ def get_task(task_id: int):
     with connect() as connection:
         return connection.execute("SELECT * FROM tasks WHERE id = %s", (task_id,)).fetchone()
 
+
+def create_task(title: str):
+    with connect() as connection:
+        return connection.execute(
+            "INSERT INTO tasks (title, done) VALUES (%s, %s) RETURNING *", (title, False)
+        ).fetchone()
+
+
+def update_task(task_id: int, title: str | None, done: bool | None):
+    with connect() as connection:
+        return connection.execute(
+            """
+            UPDATE tasks SET title = COALESCE(%s, title), done = COALESCE(%s, done)
+            WHERE id = %s RETURNING *
+            """,
+            (title, done, task_id),
+        ).fetchone()
+
+
+def delete_task(task_id: int) -> bool:
+    with connect() as connection:
+        result = connection.execute("DELETE FROM tasks WHERE id = %s", (task_id,))
+        return result.rowcount == 1
+
