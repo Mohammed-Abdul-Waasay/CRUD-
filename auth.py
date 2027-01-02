@@ -129,6 +129,29 @@ def profile_data(user):
     return {"id": user.id, "email": user.email, "created_at": user.created_at}
 
 
-@router.get("/protected/profile")
-def profile(token: str = Depends(access_token), client: Client = Depends(auth_client)):
-    return profile_data(verify_user(client, token))
+def current_user(token: str = Depends(access_token), client: Client = Depends(auth_client)):
+    return verify_user(client, token)
+
+
+@router.get("/protected/profile", summary="Read your profile")
+def profile(user=Depends(current_user)):
+    return profile_data(user)
+
+
+@router.get("/protected/dashboard", summary="Open the protected dashboard")
+def dashboard(user=Depends(current_user)):
+    return {"message": "Welcome to your dashboard", "user_id": user.id}
+
+
+@router.post("/auth/logout", status_code=204, summary="Revoke this session's refresh token")
+def logout(
+    user=Depends(current_user),
+    token: str = Depends(access_token),
+    client: Client = Depends(auth_client),
+):
+    try:
+        # The SDK's stateless sign-out uses the caller's JWT, not a service-role key.
+        client.auth.admin.sign_out(token, scope="local")
+    except AuthError as error:
+        raise auth_failure(error, 401, "Invalid or expired token") from None
+    return Response(status_code=204)
