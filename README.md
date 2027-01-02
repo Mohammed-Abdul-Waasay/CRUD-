@@ -1,5 +1,16 @@
 # Task API
 
+## PostgreSQL only (development)
+
+Set `POSTGRES_PASSWORD` in your shell to a local development password, then run:
+
+```sh
+docker run --name taskdb --env POSTGRES_PASSWORD --env POSTGRES_DB=tasks -p 127.0.0.1:5432:5432 -v taskdata:/var/lib/postgresql/data -d postgres:17
+docker exec -it taskdb psql -U postgres -d tasks
+```
+
+Run `\dt` in psql to list tables. This standalone container is not needed when using Compose.
+
 A FastAPI to-do list backed by Python's built-in `sqlite3` module. SQLite keeps the data in a single file, needs no separate server or setup, and preserves changes across restarts.
 
 ## Install and run
