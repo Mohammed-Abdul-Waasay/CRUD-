@@ -1,29 +1,25 @@
 # Task API
 
-## PostgreSQL only (development)
+A FastAPI to-do API with PostgreSQL storage and optional Supabase authentication.
 
-Set `POSTGRES_PASSWORD` in your shell to a local development password, then run:
+## Run with Docker Compose
 
-```sh
-docker run --name taskdb --env POSTGRES_PASSWORD --env POSTGRES_DB=tasks -p 127.0.0.1:5432:5432 -v taskdata:/var/lib/postgresql/data -d postgres:17
-docker exec -it taskdb psql -U postgres -d tasks
-```
-
-Run `\dt` in psql to list tables. This standalone container is not needed when using Compose.
-
-A FastAPI to-do list backed by Python's built-in `sqlite3` module. SQLite keeps the data in a single file, needs no separate server or setup, and preserves changes across restarts.
-
-## Install and run
-
-From the repository directory, in an activated Python 3.10+ virtual environment:
+Install Docker with the Compose plugin. Copy [`.env.example`](./.env.example) to `.env` once (`cp .env.example .env`, or `Copy-Item .env.example .env` in PowerShell). If you already have a local environment file, add the new database settings without replacing your Supabase settings.
 
 ```sh
-python -m pip install -r requirements.txt && python -m uvicorn crud:app
+docker compose up
 ```
 
-The first startup creates `tasks.db` beside [crud.py](./crud.py) and inserts three sample tasks. Git ignores the local database, so fresh clones start with their own copy. Deleted tasks do not come back on restart.
+| Variable | Purpose |
+| --- | --- |
+| `POSTGRES_PASSWORD` | Local database password. Replace the example value outside disposable development. |
+| `DATABASE_URL` | Connection string with the same password (URL-encoded if needed). Compose uses the internal `db` hostname automatically. |
+| `PORT` | Host port for the API, default `8000`. |
+| `SUPABASE_URL`, `SUPABASE_KEY` | Optional for task CRUD; required for the Supabase auth routes. |
 
-Open [Swagger UI](http://127.0.0.1:8000/docs) to try the API. If port 8000 is busy, add `--port 8002` and open [Swagger on port 8002](http://127.0.0.1:8002/docs).
+The first startup creates the `tasks` table and inserts three sample tasks. The named `taskdata` volume keeps rows across `docker compose down` and `docker compose up`. Keep the volume if you want to keep your data. Existing SQLite files are untouched and are not imported automatically.
+
+Open [Swagger UI](http://127.0.0.1:8000/docs) to try the API. If port 8000 is busy, change `PORT` in `.env` and use that port in the browser.
 
 ![Swagger UI showing the Task API endpoints](swagger.png)
 
@@ -41,7 +37,7 @@ Invalid task bodies return 400 with an error message.
 
 ## Authentication
 
-Copy `.env.example` to `.env`. Set `SUPABASE_URL` to the HTTPS project URL (without `/rest/v1` or `/auth/v1`) and `SUPABASE_KEY` to the publishable or legacy anon key, never a service-role key. The API loads this file automatically, and Git ignores it. Run `python crud.py` to start on the configured `PORT` (default 8000).
+Set `SUPABASE_URL` to the HTTPS project URL (without `/rest/v1` or `/auth/v1`) and `SUPABASE_KEY` to the publishable or legacy anon key, never a service-role key. Restart Compose after changing these values. Git ignores `.env`.
 
 | Method | Endpoint | Authentication |
 | --- | --- | --- |
@@ -54,35 +50,40 @@ Copy `.env.example` to `.env`. Set `SUPABASE_URL` to the HTTPS project URL (with
 
 In Swagger UI, run **POST /auth/login**, copy the `access_token`, and paste it into **Authorize** without the `Bearer` prefix. Then try **GET /protected/profile**. If Supabase email confirmation is enabled, verify your email before logging in. For the practice project only, the assignment allows disabling confirmation in your Supabase dashboard.
 
-Supabase handles passwords and token verification. Logout revokes the refresh token; an already-issued access token can remain valid until it expires. Clear both tokens on the client after logout. The existing SQLite task routes are unchanged and public.
+Supabase handles passwords and token verification. Logout revokes the refresh token; an already-issued access token can remain valid until it expires. Clear both tokens on the client after logout. The task routes are still public.
 
 ![Swagger UI showing bearer authorization and protected endpoints](swagger-auth.png)
 
 ## Example
 
-Run `curl -i http://127.0.0.1:8000/tasks/99` (use `curl.exe` on Windows). Example output:
+Output from `curl -i http://127.0.0.1:8000/tasks/4` in the [Compose checkpoint run](https://github.com/Mohammed-Abdul-Waasay/CRUD-/actions/runs/53302344289), after restarting the entire stack (use `curl.exe` on Windows):
 
 ```http
-HTTP/1.1 404 Not Found
-date: Fri, 01 Jan 2027 12:59:32 GMT
+HTTP/1.1 200 OK
+date: Sat, 02 Jan 2027 13:14:53 GMT
 server: uvicorn
-content-length: 26
+content-length: 49
 content-type: application/json
 
-{"error":"Task not found"}
+{"id":4,"title":"Compose checkpoint","done":true}
 ```
 
 ## Inspect the database
 
-The screenshot below shows the three rows queried from a fresh SQLite database created by the API.
+The screenshot shows the actual `psql` output from the checkpoint after `docker compose down` and `docker compose up`. The fourth row was created and updated through the API before the restart.
 
-![SQLite query results showing the three sample tasks](sqlite-screenshot.png)
+![PostgreSQL tables and task rows after restarting the Compose stack](postgres-screenshot.png)
 
-After starting the API, open `tasks.db` in DB Browser for SQLite. In **Execute SQL**, try:
+As soon as the stack is healthy, list its tables and read the same rows as the API:
 
-```sql
-SELECT * FROM tasks WHERE done = 1;
+```sh
+docker compose exec db psql -U postgres -d tasks -c "\dt" -c "SELECT * FROM tasks ORDER BY id;"
 ```
 
-On the test database, this returned one completed task: `3 | Pack school bag | 1`. Committed changes to the file are visible through `GET /tasks` without restarting the API.
+To run Postgres by itself for development, set `POSTGRES_PASSWORD` in your shell to match your local connection string:
+
+```sh
+docker run --name taskdb --env POSTGRES_PASSWORD --env POSTGRES_DB=tasks -p 127.0.0.1:5432:5432 -v taskdata:/var/lib/postgresql/data -d postgres:17
+docker exec -it taskdb psql -U postgres -d tasks
+```
 
