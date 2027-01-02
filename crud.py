@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from auth import router as auth_router
+import task_repository
 
 DATABASE_PATH = Path(__file__).resolve().with_name("tasks.db")
 
@@ -23,6 +24,8 @@ def database():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if os.getenv("DATABASE_URL"):
+        task_repository.initialize()
     with database() as connection:
         connection.execute("BEGIN IMMEDIATE")
         connection.execute(
