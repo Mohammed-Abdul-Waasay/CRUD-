@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from supabase import AuthApiError, AuthError, Client, ClientOptions, SupabaseException, create_client
 
@@ -100,3 +100,21 @@ def login(data: Credentials, response: Response, client: Client = Depends(auth_c
         "access_token": result.session.access_token,
         "refresh_token": result.session.refresh_token,
     }
+
+
+def access_token(authorization: str | None = Header(default=None)) -> str:
+    parts = (authorization or "").split()
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        raise HTTPException(401, "Access token required", headers={"WWW-Authenticate": "Bearer"})
+    return parts[1]
+
+
+@router.get("/public/info")
+def public_info():
+    return {"message": "Welcome stranger! This info is public."}
+
+
+@router.get("/protected/profile")
+def profile(token: str = Depends(access_token)):
+    # Fail closed until Supabase verification is wired in.
+    raise HTTPException(503, "Token verification is not configured")
