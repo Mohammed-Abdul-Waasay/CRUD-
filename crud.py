@@ -7,6 +7,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from auth import router as auth_router
+
 DATABASE_PATH = Path(__file__).resolve().with_name("tasks.db")
 
 
@@ -44,6 +46,7 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(title="Task API", version="1.0", lifespan=lifespan)
+app.include_router(auth_router)
 
 
 class TaskCreate(BaseModel):
@@ -74,7 +77,9 @@ class Task(BaseModel):
 
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, error: HTTPException) -> JSONResponse:
-    return JSONResponse(status_code=error.status_code, content={"error": error.detail})
+    return JSONResponse(
+        status_code=error.status_code, content={"error": error.detail}, headers=error.headers
+    )
 
 
 @app.exception_handler(RequestValidationError)
